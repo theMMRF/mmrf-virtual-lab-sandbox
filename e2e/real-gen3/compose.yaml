@@ -1,0 +1,53 @@
+# Local authorization test: the sandbox behind real Gen3 services.
+#
+# Fence, Arborist and IndexD run on the Docker host (ports 8096, 8095, 8089),
+# with users from a test user.yaml loaded by Fence usersync. TOKENS_DIR holds one
+# real Fence access token file per test user. GUPPY_SOURCE is a Guppy checkout
+# with row-level authorization.
+#
+#   docker compose -p mmrf-real-gen3 -f compose.yaml -f e2e/real-gen3/compose.yaml up -d
+#
+# The gateway listens on http://localhost:3081.
+services:
+  identity:
+    profiles: [synthetic-identity]
+  proteinpaint:
+    profiles: [proteinpaint]
+  guppy:
+    image: mmrf-sandbox/guppy:row-level-auth
+    build: {context: '${GUPPY_SOURCE:?set GUPPY_SOURCE to a Guppy checkout}', dockerfile: '${PWD}/docker/guppy.Dockerfile'}
+    environment:
+      GEN3_ARBORIST_ENDPOINT: http://host.docker.internal:8095
+      GUPPY_CONFIG_FILEPATH: /tmp/guppy.json
+    extra_hosts: ['host.docker.internal:host-gateway']
+    # Filter case, file and project rows by the caller's projects.
+    command:
+      - node
+      - -e
+      - >-
+        const fs = require('fs');
+        const c = JSON.parse(fs.readFileSync('/data/guppy.json'));
+        for (const i of c.indices) if (['case', 'case_centric', 'file', 'project'].includes(i.type)) i.row_level_auth = true;
+        fs.writeFileSync('/tmp/guppy.json', JSON.stringify(c));
+        require('/app/dist/server/server.js');
+  analysis:
+    environment:
+      ARBORIST_URL: http://host.docker.internal:8095
+      HOSTNAME: http://gateway:8080
+    extra_hosts: ['host.docker.internal:host-gateway']
+  frontend:
+    environment:
+      GEN3_FENCE_SERVICE: http://gateway:8080/user
+      GEN3_AUTHZ_SERVICE: http://gateway:8080
+      GEN3_ANALYSIS_API: http://gateway:8080/analysis/v0
+  gateway:
+    image: node:24.18.1-bookworm-slim
+    command: [node, /gateway/gateway.mjs]
+    environment:
+      TOKENS_DIR: /tokens
+      E2E_USER: alice
+    volumes:
+      - ./e2e/real-gen3:/gateway:ro
+      - '${TOKENS_DIR:?set TOKENS_DIR to the test token folder}:/tokens:ro'
+    ports: ['127.0.0.1:3081:8080']
+    extra_hosts: ['host.docker.internal:host-gateway']
