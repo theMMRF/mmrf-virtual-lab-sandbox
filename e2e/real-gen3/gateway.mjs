@@ -1,24 +1,24 @@
 // Local end-to-end gateway: the sandbox frontend, Guppy and Analysis behind
-// real Gen3 Fence, Arborist and IndexD processes running on this machine.
+// real Gen3 Fence, Arborist and IndexD containers.
 //
 // It replaces the synthetic identity service for authorization tests only.
 // Every proxied request carries the real Fence access token of the selected
 // test user (TOKENS_DIR/<user>). Switch users with GET /e2e/as/<user>.
-// Upstreams are limited to compose services and the Docker host.
+// Upstreams are limited to compose services.
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const origin = (name, value) => {
   const url = new URL(value);
-  if (url.protocol !== 'http:' || !['host.docker.internal', 'localhost', '127.0.0.1', name].includes(url.hostname)
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1', name].includes(url.hostname)
       || url.pathname !== '/' || url.username || url.password) throw new Error(`Invalid ${name} origin`);
   return url.origin;
 };
 const targets = {
-  fence: origin('fence', process.env.FENCE_ORIGIN || 'http://host.docker.internal:8096'),
-  arborist: origin('arborist', process.env.ARBORIST_ORIGIN || 'http://host.docker.internal:8095'),
-  indexd: origin('indexd', process.env.INDEXD_ORIGIN || 'http://host.docker.internal:8089'),
+  fence: origin('fence', process.env.FENCE_ORIGIN || 'http://fence:8080'),
+  arborist: origin('arborist', process.env.ARBORIST_ORIGIN || 'http://arborist:8080'),
+  indexd: origin('indexd', process.env.INDEXD_ORIGIN || 'http://indexd:8080'),
   frontend: origin('frontend', process.env.FRONTEND_ORIGIN || 'http://frontend:3000'),
   guppy: origin('guppy', process.env.GUPPY_ORIGIN || 'http://guppy:8080'),
   analysis: origin('analysis', process.env.ANALYSIS_ORIGIN || 'http://analysis:8000'),

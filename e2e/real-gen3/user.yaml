@@ -1,0 +1,72 @@
+cloud_providers: {}
+authz:
+  anonymous_policies: []
+  all_users_policies:
+  - mmrf_metadata_reader
+  - released_reader
+  groups:
+  - name: rna_readers
+    policies: [rna_reader]
+    users: [bob@example.org]
+  - name: all_programs_readers
+    policies: [all_programs_reader]
+    users: [carol@example.org]
+  resources:
+  - name: mmrf_metadata
+  - name: services
+    subresources:
+    - name: indexd
+      subresources:
+      - name: admin
+  - name: programs
+    subresources:
+    - name: SYNTHETIC
+      subresources:
+      - name: projects
+        subresources:
+        - name: MM
+        - name: RNA
+  policies:
+  - id: mmrf_metadata_reader
+    role_ids: [mmrf_metadata_reader]
+    resource_paths: [/mmrf_metadata]
+  - id: released_reader
+    role_ids: [indexd_reader, guppy_reader, fence_storage_reader]
+    resource_paths: [/programs/SYNTHETIC/projects/MM]
+  - id: rna_reader
+    role_ids: [reader, storage_reader]
+    resource_paths: [/programs/SYNTHETIC/projects/RNA]
+  - id: all_programs_reader
+    role_ids: [reader, storage_reader]
+    resource_paths: [/programs]
+  roles:
+  - id: mmrf_metadata_reader
+    permissions:
+    - id: mmrf_analysis_read
+      action: {service: gen3-analysis, method: read}
+    - id: mmrf_guppy_read
+      action: {service: guppy, method: read}
+  - id: indexd_reader
+    permissions:
+    - id: indexd_reader
+      action: {service: indexd, method: read}
+  - id: guppy_reader
+    permissions:
+    - id: guppy_reader
+      action: {service: guppy, method: read}
+  - id: fence_storage_reader
+    permissions:
+    - id: fence_storage_reader
+      action: {service: fence, method: read-storage}
+  - id: reader
+    permissions:
+    - id: reader
+      action: {service: '*', method: read}
+  - id: storage_reader
+    permissions:
+    - id: storage_reader
+      action: {service: '*', method: read-storage}
+users:
+  alice@example.org: {}
+  bob@example.org: {}
+  carol@example.org: {}
