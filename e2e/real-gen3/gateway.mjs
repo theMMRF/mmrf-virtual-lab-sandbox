@@ -49,8 +49,8 @@ http.createServer((req, res) => {
   const path = url.pathname;
   const as = path.match(/^\/e2e\/as\/([a-z]+)$/);
   if (as) {
+    try { readFileSync(join(tokensDir, as[1])); } catch { return json(res, { error: `no token for ${as[1]}` }, 404); }
     user = as[1];
-    try { token(); } catch { return json(res, { error: `no token for ${user}` }, 404); }
     return json(res, { user });
   }
   if (path === '/e2e/whoami') return json(res, { user });
@@ -65,7 +65,10 @@ http.createServer((req, res) => {
   if (path.startsWith('/protein-paint/')) return json(res, { error: 'ProteinPaint is not part of this test stack' }, 404);
 
   const [, name, strip, add] = routes.find(([prefix]) => path.startsWith(prefix)) || ['', 'frontend', '', ''];
-  const destination = new URL(add + req.url.slice(strip.length), targets[name]);
+  let destination;
+  try { destination = new URL(add + req.url.slice(strip.length), targets[name]); } catch { destination = null; }
+  // A path such as //host/x would resolve to another origin; never send it a token.
+  if (!destination || destination.origin !== targets[name]) return json(res, { error: 'invalid path' }, 400);
   let bearer;
   try { bearer = token(); } catch { return json(res, { error: `no token for ${user}` }, 500); }
   const headers = { ...req.headers, host: destination.host, authorization: `Bearer ${bearer}`,

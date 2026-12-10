@@ -1,5 +1,5 @@
 // Cohort Builder and Repository as each test user, through the e2e gateway.
-// Usage: node e2e/real-gen3/screenshots.mjs <output dir> <user>=<expected cases> ...
+// Usage: node e2e/real-gen3/screenshots.mjs <output dir> <user>=<expected cases and files> ...
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 
@@ -20,7 +20,9 @@ try {
         await expect(page.locator('body')).toContainText(new RegExp(`${count}\\s*CASES`, 'i'), { timeout: 60000 });
         await expect(page.getByText('SYNTHETIC-MM', { exact: true }).first()).toBeVisible({ timeout: 60000 });
       } else {
-        await page.waitForLoadState('networkidle', { timeout: 60000 });
+        const files = Number(cases).toLocaleString('en-US');
+        await expect(page.locator('body')).toContainText(new RegExp(`TOTAL OF\\s*${files}\\s*FILES`, 'i'), { timeout: 60000 });
+        await expect(page.getByText('SYNTH-SAMPLE-0001.synthetic.fasta', { exact: true })).toBeVisible({ timeout: 60000 });
       }
       await page.mouse.move(0, 0);
       await page.screenshot({ path: `${out}/${user}-${app}.png` });

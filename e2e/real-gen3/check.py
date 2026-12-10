@@ -4,7 +4,9 @@ alice has the all-users grant (SYNTHETIC-MM). bob also reads SYNTHETIC-RNA throu
 a group. carol reads every program. Prints a table and exits 1 on a mismatch.
 """
 
+import collections
 import json
+import pathlib
 import sys
 import urllib.error
 import urllib.request
@@ -12,6 +14,11 @@ import urllib.request
 GATEWAY = "http://localhost:3081"
 MM, RNA = "/programs/SYNTHETIC/projects/MM", "/programs/SYNTHETIC/projects/RNA"
 EXPECTED = {"alice": {MM}, "bob": {MM, RNA}, "carol": {MM, RNA}}
+GENERATED = pathlib.Path(__file__).resolve().parents[2] / "generated"
+CASES, FILES = (
+    collections.Counter(r["auth_resource_path"] for r in json.loads((GENERATED / name).read_text()))
+    for name in ("cases.json", "files.json")
+)
 
 QUERY = """query ($rna: JSON, $either: JSON) {
   cases: CaseCentric__aggregation { case_centric { _totalCount } }
@@ -80,13 +87,26 @@ for user, readable in EXPECTED.items():
     for name, projects in seen.items():
         if projects != readable:
             failures.append(f"{user}: {name} {sorted(projects)} != {sorted(readable)}")
+    counts = {
+        "cases": (d["cases"]["case_centric"]["_totalCount"], sum(CASES[r] for r in readable)),
+        "case rows": (len(d["rows"]), sum(CASES[r] for r in readable)),
+        "files": (d["files"]["file"]["_totalCount"], sum(FILES[r] for r in readable)),
+        "file rows": (len(d["fileRows"]), sum(FILES[r] for r in readable)),
+        "IndexD records": (len(records), sum(FILES[r] for r in readable)),
+        "cases when filtering for RNA": (d["askRna"]["case_centric"]["_totalCount"], CASES[RNA] if RNA in readable else 0),
+        "project facet": (histogram(d, "authFacet"), {r: CASES[r] for r in readable}),
+        "project facet _totalCount": (
+            d["authFacet"]["case_centric"]["auth_resource_path"]["_totalCount"],
+            sum(CASES[r] for r in readable),
+        ),
+    }
+    for name, (got, want) in counts.items():
+        if got != want:
+            failures.append(f"{user}: {name} {got} != {want}")
     # The other OR branch matches no case, so skipping the facet's own condition
     # must leave nothing, not every readable case.
     if histogram(d, "orFacet"):
         failures.append(f"{user}: OR facet counted {histogram(d, 'orFacet')}")
-    total = sum(histogram(d, "authFacet").values())
-    if d["authFacet"]["case_centric"]["auth_resource_path"]["_totalCount"] != total:
-        failures.append(f"{user}: facet _totalCount differs from its histogram")
     rows[user] = {
         "cases": d["cases"]["case_centric"]["_totalCount"],
         "files": d["files"]["file"]["_totalCount"],

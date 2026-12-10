@@ -6,7 +6,8 @@
 # e2e/real-gen3/user.yaml into Arborist, writes a real access token per test
 # user, and registers the synthetic files in IndexD with their project authz.
 #
-#   docker compose -p mmrf-real-gen3 -f compose.yaml -f e2e/real-gen3/compose.yaml up -d --build
+#   python3 scripts/fetch_sources.py && python3 synthetic/generate.py
+#   docker compose -p mmrf-real-gen3 -f compose.yaml -f e2e/real-gen3/compose.yaml up -d --build --wait
 #   python3 e2e/real-gen3/check.py
 #
 # The gateway listens on http://localhost:3081. Switch users with /e2e/as/<user>.
@@ -21,7 +22,7 @@ services:
       POSTGRES_PASSWORD: postgres
     volumes: ['./e2e/real-gen3/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro']
     healthcheck:
-      test: [CMD, pg_isready, -U, postgres]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
       interval: 2s
       retries: 30
   arborist:
@@ -117,7 +118,12 @@ services:
       - ./e2e/real-gen3:/gateway:ro
       - tokens:/tokens:ro
     ports: ['127.0.0.1:3081:8080']
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:8080/_status').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 2s
+      retries: 30
     depends_on:
       fence: {condition: service_healthy}
+      guppy: {condition: service_healthy}
 volumes:
   tokens:
