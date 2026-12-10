@@ -45,7 +45,8 @@ const routes = [
 ];
 
 http.createServer((req, res) => {
-  const url = new URL(req.url, 'http://gateway.invalid');
+  let url;
+  try { url = new URL(req.url, 'http://gateway.invalid'); } catch { return json(res, { error: 'invalid path' }, 400); }
   const path = url.pathname;
   const as = path.match(/^\/e2e\/as\/([a-z]+)$/);
   if (as) {
