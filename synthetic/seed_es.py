@@ -240,8 +240,8 @@ if __name__ == "__main__":
         "case": cases, "case_centric": cases, "file": files,
         "project": projects,
         "gene_centric": genes, "ssm_centric": mutations, "ssm_occurrence_centric": occurrences,
-        "cnv_centric": [{"id": "SYNTH-CNV-0001", "cnv_id": "SYNTH-CNV-0001", "gene": {k: genes[0][k] for k in ('gene_id', 'symbol')}, "cnv": {"cnv_change": "Gain"}, "case": cases[0]}],
-        "cnv_occurrence_centric": [{"id": "SYNTH-CNV-OCC-0001", "cnv_occurrence_id": "SYNTH-CNV-OCC-0001", "gene": {k: genes[0][k] for k in ('gene_id', 'symbol')}, "cnv": {"cnv_change": "Gain"}, "case": cases[0]}],
+        "cnv_centric": [{"id": "SYNTH-CNV-0001", "cnv_id": "SYNTH-CNV-0001", "gene": {k: genes[0][k] for k in ('gene_id', 'symbol')}, "cnv": {"cnv_change": "Gain"}, "case": cases[0], "auth_resource_path": cases[0]["auth_resource_path"]}],
+        "cnv_occurrence_centric": [{"id": "SYNTH-CNV-OCC-0001", "cnv_occurrence_id": "SYNTH-CNV-OCC-0001", "gene": {k: genes[0][k] for k in ('gene_id', 'symbol')}, "cnv": {"cnv_change": "Gain"}, "case": cases[0], "auth_resource_path": cases[0]["auth_resource_path"]}],
     }
     config = {"indices": [], "auth_filter_field": "auth_resource_path", "arrayConfig": []}
     for kind, docs in documents.items():

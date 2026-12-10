@@ -1,0 +1,129 @@
+# Local authorization test: the sandbox behind real Gen3 Fence, Arborist and IndexD.
+#
+# Everything runs in containers. Fence, IndexD and Guppy build from the theMMRF
+# forks at the commits below (set FENCE_CONTEXT, INDEXD_CONTEXT or GUPPY_CONTEXT
+# to another Git URL or a local checkout). On start, Fence syncs
+# e2e/real-gen3/user.yaml into Arborist, writes a real access token per test
+# user, and registers the synthetic files in IndexD with their project authz.
+#
+#   python3 scripts/fetch_sources.py && python3 synthetic/generate.py
+#   docker compose -p mmrf-real-gen3 -f compose.yaml -f e2e/real-gen3/compose.yaml up -d --build --wait
+#   python3 e2e/real-gen3/check.py
+#
+# The gateway listens on http://localhost:3081. Switch users with /e2e/as/<user>.
+services:
+  identity:
+    profiles: [synthetic-identity]
+  proteinpaint:
+    profiles: [proteinpaint]
+  postgres:
+    image: postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes: ['./e2e/real-gen3/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro']
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 2s
+      retries: 30
+  arborist:
+    image: quay.io/cdis/arborist@sha256:605aa498dc278b84a478a8ff25e02138cdcd06538ed65098bd80d732f880b40a
+    entrypoint: [bash, -c, './migrations/latest && exec bin/arborist --port 8080']
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: arborist
+      PGSSLMODE: disable
+      JWKS_ENDPOINT: http://fence:8080/.well-known/jwks
+    healthcheck:
+      test: [CMD, bash, -c, 'exec 3<>/dev/tcp/localhost/8080']
+      interval: 2s
+      retries: 30
+    depends_on:
+      postgres: {condition: service_healthy}
+  indexd:
+    image: mmrf-sandbox/indexd:e2e
+    build:
+      context: '${INDEXD_CONTEXT:-https://github.com/theMMRF/indexd.git#750d0bf1818522636179e79b9c7193b297708bc3}'
+      args: {GIT_COMMIT: e2e, GIT_VERSION: e2e}
+    command: [/venv/bin/python, /e2e/run_indexd.py]
+    environment:
+      INDEXD_DB: postgresql://postgres:postgres@postgres:5432/indexd
+      INDEXD_USERS: fence:fence-e2e-pass
+      ARBORIST_URL: http://arborist:8080
+      INDEXD_ENFORCE_READ_AUTHZ: '${INDEXD_ENFORCE_READ_AUTHZ:-true}'
+    volumes: ['./e2e/real-gen3:/e2e:ro']
+    healthcheck:
+      test: [CMD, /venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8080/_status')"]
+      interval: 2s
+      retries: 60
+    depends_on:
+      postgres: {condition: service_healthy}
+      arborist: {condition: service_healthy}
+  fence:
+    image: mmrf-sandbox/fence:e2e
+    build:
+      context: '${FENCE_CONTEXT:-https://github.com/theMMRF/fence.git#f438093b2892e63a398bbcb4e4ae5cee4c828c58}'
+      args: {GIT_COMMIT: e2e, GIT_VERSION: e2e}
+    # root, so it can write tokens to the shared volume
+    user: '0'
+    command: [/venv/bin/python, /e2e/fence_start.py]
+    working_dir: /fence
+    environment:
+      TOKENS_DIR: /tokens
+    volumes:
+      - ./e2e/real-gen3:/e2e:ro
+      - ./generated/files.json:/data/files.json:ro
+      - tokens:/tokens
+    healthcheck:
+      test: [CMD, /venv/bin/python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8080/_status')"]
+      interval: 5s
+      retries: 60
+    depends_on:
+      arborist: {condition: service_healthy}
+      indexd: {condition: service_healthy}
+  guppy:
+    image: mmrf-sandbox/guppy:e2e
+    build:
+      context: '${GUPPY_CONTEXT:-https://github.com/theMMRF/guppy.git#05d64cd53bf9dda703c18e758e91a46c14a64961}'
+      dockerfile: !reset null
+      dockerfile_inline: |
+        FROM node:24.18.1-bookworm-slim
+        WORKDIR /app
+        COPY . .
+        RUN rm -rf node_modules dist && npm ci --ignore-scripts && npm run prepare
+        ENV GUPPY_PORT=8080
+        USER node
+        CMD ["node", "dist/server/server.js"]
+    environment:
+      GEN3_ARBORIST_ENDPOINT: http://arborist:8080
+    depends_on:
+      arborist: {condition: service_healthy}
+  analysis:
+    environment:
+      ARBORIST_URL: http://arborist:8080
+      HOSTNAME: http://gateway:8080
+  frontend:
+    environment:
+      GEN3_FENCE_SERVICE: http://gateway:8080/user
+      GEN3_AUTHZ_SERVICE: http://gateway:8080
+      GEN3_ANALYSIS_API: http://gateway:8080/analysis/v0
+  gateway:
+    image: node:24.18.1-bookworm-slim
+    command: [node, /gateway/gateway.mjs]
+    environment:
+      TOKENS_DIR: /tokens
+      E2E_USER: alice
+    volumes:
+      - ./e2e/real-gen3:/gateway:ro
+      - tokens:/tokens:ro
+    ports: ['127.0.0.1:3081:8080']
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:8080/_status').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      fence: {condition: service_healthy}
+      guppy: {condition: service_healthy}
+volumes:
+  tokens:
